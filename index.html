@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>射龍門機率助手 - 專業記牌器</title>
+    <style>
+        body { font-family: sans-serif; background: #121212; color: white; display: flex; justify-content: center; padding: 10px; margin: 0; }
+        .container { width: 100%; max-width: 500px; text-align: center; }
+        .setup { margin: 15px 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
+        input { width: 45px; padding: 8px; background: #333; color: white; border: 1px solid #555; border-radius: 4px; text-align: center; }
+        .card-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-bottom: 20px; }
+        .card { background: #2a2a2a; border: 1px solid #444; padding: 10px 0; border-radius: 6px; cursor: pointer; transition: 0.2s; }
+        .card:active { background: #444; }
+        .card.disabled { opacity: 0.2; cursor: not-allowed; }
+        .slot-container { display: flex; justify-content: space-around; margin-bottom: 15px; gap: 10px; }
+        .slot { width: 30%; height: 110px; border: 2px dashed #444; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: #1e1e1e; font-size: 14px; color: #666; }
+        .slot.active { border-style: solid; border-color: #007bff; color: #fff; background: #004a99; font-size: 28px; font-weight: bold; }
+        .result-slot.active { border-color: #ffc107; background: #997500; }
+        #pairModeActions { background: #332b00; padding: 10px; border-radius: 8px; margin-bottom: 15px; border: 1px solid #ffc107; }
+        .stats { background: #1b5e20; padding: 15px; border-radius: 8px; margin-bottom: 15px; border-left: 5px solid #4caf50; }
+        .btn { padding: 12px 15px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-undo { background: #607d8b; color: white; }
+        .btn-warn { background: #ff9800; color: white; margin: 5px; flex: 1; }
+        .btn-pass { background: #444; color: white; width: 100%; margin-top: 5px; }
+        .history { background: #1e1e1e; border-radius: 8px; padding: 15px; text-align: left; max-height: 250px; overflow-y: auto; border: 1px solid #333; }
+        .history h4 { margin-top: 0; color: #aaa; border-bottom: 1px solid #333; padding-bottom: 5px; }
+        .history li { font-size: 14px; border-bottom: 1px solid #222; padding: 8px 0; list-style: none; }
+        .win { color: #81c784; } .lose { color: #e57373; } .pass { color: #9e9e9e; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>射龍門專業輔助</h2>
+    <div class="setup">
+        <label>牌組</label>
+        <input type="number" id="deckCount" value="1" min="1" max="10">
+        <button class="btn btn-primary" onclick="initGame()">重新開始</button>
+        <button class="btn btn-undo" onclick="undo()">⬅ 返回</button>
+    </div>
+
+    <div class="card-grid" id="cardGrid"></div>
+
+    <div class="display-area">
+        <div class="slot-container">
+            <div class="slot" id="slot1">門柱 1</div>
+            <div class="slot" id="slot2">門柱 2</div>
+            <div class="slot result-slot" id="slotResult">翻牌</div>
+        </div>
+        
+        <div id="pairModeActions" style="display: none;">
+            <div style="display: flex; gap: 10px;">
+                <button class="btn btn-warn" onclick="setPairGuess('high')">猜大 (High)</button>
+                <button class="btn btn-warn" onclick="setPairGuess('low')">猜小 (Low)</button>
+            </div>
+        </div>
+
+        <div id="statsArea" class="stats">
+            <h3 id="winRate" style="margin: 0;">點選兩張牌</h3>
+            <p id="riskInfo" style="margin: 5px 0 0 0; opacity: 0.8;">總牌數: --</p>
+        </div>
+
+        <div class="actions" style="margin-bottom: 20px;">
+            <button class="btn btn-pass" onclick="passRound()">Pass 棄賽</button>
+        </div>
+    </div>
+
+    <div class="history">
+        <h4>紀錄 (最新在頂部)</h4>
+        <ul id="historyList" style="padding: 0; margin: 0;"></ul>
+    </div>
+</div>
+
+<script>
+    let deckCount = 1;
+    let cards = Array(14).fill(0);
+    let selected = [];
+    let historyActions = [];
+    let pairGuess = null;
+    const names = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+
+    function initGame() {
+        deckCount = parseInt(document.getElementById('deckCount').value);
+        for(let i=1; i<=13; i++) cards[i] = deckCount * 4;
+        selected = []; historyActions = []; pairGuess = null;
+        document.getElementById('historyList').innerHTML = '';
+        render();
+    }
+
+    function render() {
+        const grid = document.getElementById('cardGrid');
+        grid.innerHTML = '';
+        for (let i = 1; i <= 13; i++) {
+            const div = document.createElement('div');
+            div.className = `card ${cards[i] === 0 ? 'disabled' : ''}`;
+            div.innerHTML = `${names[i]}<br><small>(${cards[i]})</small>`;
+            div.onclick = () => handleCardClick(i);
+            grid.appendChild(div);
+        }
+        document.getElementById('slot1').innerText = selected[0] ? names[selected[0]] : '門柱 1';
+        document.getElementById('slot1').className = `slot ${selected[0] ? 'active' : ''}`;
+        document.getElementById('slot2').innerText = selected[1] ? names[selected[1]] : '門柱 2';
+        document.getElementById('slot2').className = `slot ${selected[1] ? 'active' : ''}`;
+        document.getElementById('slotResult').innerText = selected[2] ? names[selected[2]] : '結果';
+        document.getElementById('slotResult').className = `slot result-slot ${selected[2] ? 'active' : ''}`;
+        
+        const isPair = selected.length === 2 && selected[0] === selected[1];
+        document.getElementById('pairModeActions').style.display = (isPair && !selected[2]) ? 'block' : 'none';
+        updateStats();
+    }
+
+    function handleCardClick(val) {
+        if (cards[val] <= 0) return;
+        const isPair = selected.length === 2 && selected[0] === selected[1];
+        if (selected.length < 2 || (selected.length === 2 && (!isPair || pairGuess))) {
+            saveState();
+            selected.push(val);
+            cards[val]--;
+            if (selected.length === 3) judgeResult();
+            else render();
+        }
+    }
+
+    function setPairGuess(type) { pairGuess = type; render(); }
+
+    function judgeResult() {
+        const p1 = selected[0], p2 = selected[1], res = selected[2];
+        const low = Math.min(p1, p2), high = Math.max(p1, p2);
+        let msg = "", status = "";
+        if (p1 === p2) {
+            const win = pairGuess === 'high' ? res > p1 : res < p1;
+            msg = `對子猜${pairGuess==='high'?'大':'小'}: ${win?'成功':'失敗'} (${names[res]})`;
+            status = win ? "win" : "lose";
+        } else {
+            if (res > low && res < high) { msg = `成功 [${names[low]}-${names[high]}] 翻出 ${names[res]}`; status = "win"; }
+            else if (res === low || res === high) { msg = `撞柱 [${names[low]}-${names[high]}] 翻出 ${names[res]}`; status = "lose"; }
+            else { msg = `沒進 [${names[low]}-${names[high]}] 翻出 ${names[res]}`; status = "lose"; }
+        }
+        addHistory(msg, status);
+        render();
+        setTimeout(() => { selected = []; pairGuess = null; render(); }, 1500);
+    }
+
+    function saveState() {
+        historyActions.push({ cards: [...cards], selected: [...selected], pairGuess: pairGuess });
+    }
+
+    function undo() {
+        if (historyActions.length === 0) return;
+        const last = historyActions.pop();
+        cards = last.cards; selected = last.selected; pairGuess = last.pairGuess;
+        render();
+    }
+
+    function passRound() {
+        if (selected.length < 2) return;
+        saveState();
+        addHistory(`Pass 棄賽 (門框 ${names[selected[0]]}, ${names[selected[1]]})`, "pass");
+        selected = []; pairGuess = null; render();
+    }
+
+    function updateStats() {
+        const total = cards.reduce((a, b) => a + b, 0);
+        document.getElementById('riskInfo').innerText = `剩餘總牌數: ${total}`;
+        const winRateEl = document.getElementById('winRate');
+        if (selected.length === 2) {
+            const p1 = selected[0], p2 = selected[1];
+            let win = 0, post = 0;
+            if (p1 === p2) {
+                if (!pairGuess) { winRateEl.innerText = "請選大或小"; return; }
+                for(let i=1; i<=13; i++) {
+                    if (pairGuess === 'high' && i > p1) win += cards[i];
+                    if (pairGuess === 'low' && i < p1) win += cards[i];
+                }
+                winRateEl.innerText = `猜${pairGuess==='high'?'大':'小'}勝率: ${((win/total)*100).toFixed(1)}%`;
+            } else {
+                const low = Math.min(p1, p2), high = Math.max(p1, p2);
+                for (let i=1; i<=13; i++) {
+                    if (i > low && i < high) win += cards[i];
+                    else if (i === low || i === high) post += cards[i];
+                }
+                winRateEl.innerText = `${((win/total)*100).toFixed(1)}% (撞:${((post/total)*100).toFixed(1)}%)`;
+            }
+        } else { winRateEl.innerText = selected.length === 1 ? "請選第二張" : "點選兩張門柱"; }
+    }
+
+    function addHistory(msg, status) {
+        const li = document.createElement('li');
+        li.className = status;
+        li.innerText = `[${new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}] ${msg}`;
+        document.getElementById('historyList').prepend(li);
+    }
+    initGame();
+</script>
+</body>
+</html>
